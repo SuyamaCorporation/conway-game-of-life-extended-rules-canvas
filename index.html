@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>コンウェイ ライフゲーム 拡張ルール</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen">
+<div class="max-w-3xl mx-auto p-4">
+  <header class="text-center py-4">
+    <h1 class="text-3xl font-bold text-lime-400">🔬 ライフゲーム</h1>
+    <p class="text-gray-400 mt-1">Conway's Game of Life｜カスタムB/Sルール・プリセットパターン</p>
+  </header>
+
+  <!-- Controls Row 1 -->
+  <div class="flex flex-wrap gap-2 justify-center mb-3">
+    <button onclick="togglePlay()" id="playBtn" class="bg-lime-700 hover:bg-lime-600 text-white font-bold py-2 px-5 rounded-xl transition" aria-label="再生/停止">▶ 再生</button>
+    <button onclick="step()" class="bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-xl transition" aria-label="1ステップ進める">|▶ ステップ</button>
+    <button onclick="clearGrid()" class="bg-red-700 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-xl transition" aria-label="グリッドをクリア">✕ クリア</button>
+    <button onclick="randomize()" class="bg-purple-700 hover:bg-purple-600 text-white font-bold py-2 px-4 rounded-xl transition" aria-label="ランダム配置">🎲 ランダム</button>
+  </div>
+
+  <!-- Presets -->
+  <div class="flex flex-wrap gap-2 justify-center mb-3">
+    <span class="text-xs text-gray-400 self-center">プリセット:</span>
+    <button onclick="loadPreset('glider')" class="bg-blue-800 hover:bg-blue-700 text-white text-xs py-1 px-3 rounded-lg transition">グライダー</button>
+    <button onclick="loadPreset('gun')" class="bg-blue-800 hover:bg-blue-700 text-white text-xs py-1 px-3 rounded-lg transition">グライダーガン</button>
+    <button onclick="loadPreset('pulsar')" class="bg-blue-800 hover:bg-blue-700 text-white text-xs py-1 px-3 rounded-lg transition">パルサー</button>
+    <button onclick="loadPreset('blinker')" class="bg-blue-800 hover:bg-blue-700 text-white text-xs py-1 px-3 rounded-lg transition">ブリンカー</button>
+    <button onclick="loadPreset('r_pentomino')" class="bg-blue-800 hover:bg-blue-700 text-white text-xs py-1 px-3 rounded-lg transition">Rペントミノ</button>
+    <button onclick="loadPreset('acorn')" class="bg-blue-800 hover:bg-blue-700 text-white text-xs py-1 px-3 rounded-lg transition">エイコーン</button>
+  </div>
+
+  <!-- Rules & Speed -->
+  <div class="flex flex-wrap gap-3 justify-center mb-3 items-center">
+    <div class="flex items-center gap-2">
+      <label class="text-xs text-gray-400">誕生 B:</label>
+      <input id="ruleB" type="text" value="3" maxlength="9" class="w-20 bg-gray-700 text-white rounded px-2 py-1 text-xs font-mono" aria-label="誕生ルール">
+    </div>
+    <div class="flex items-center gap-2">
+      <label class="text-xs text-gray-400">生存 S:</label>
+      <input id="ruleS" type="text" value="23" maxlength="9" class="w-20 bg-gray-700 text-white rounded px-2 py-1 text-xs font-mono" aria-label="生存ルール">
+    </div>
+    <div class="flex gap-1">
+      <button onclick="setRule('3','23')" class="bg-gray-700 hover:bg-gray-600 text-white text-xs py-1 px-2 rounded transition" title="Conway's Life">Conway</button>
+      <button onclick="setRule('36','23')" class="bg-gray-700 hover:bg-gray-600 text-white text-xs py-1 px-2 rounded transition" title="HighLife">HighLife</button>
+      <button onclick="setRule('3','12345')" class="bg-gray-700 hover:bg-gray-600 text-white text-xs py-1 px-2 rounded transition" title="Maze">Maze</button>
+    </div>
+    <div class="flex items-center gap-2">
+      <label class="text-xs text-gray-400">速度:</label>
+      <input id="speedSlider" type="range" min="1" max="30" value="8" class="w-24 accent-lime-400"
+        oninput="updateSpeed()" aria-label="シミュレーション速度">
+      <span id="speedVal" class="text-xs text-lime-400">8fps</span>
+    </div>
+  </div>
+
+  <!-- Canvas -->
+  <div class="flex justify-center mb-2">
+    <canvas id="lifeCanvas" class="rounded-xl cursor-crosshair bg-gray-950 max-w-full"
+      onmousedown="startDraw(event)" onmousemove="drawDrag(event)" onmouseup="stopDraw()"
+      onmouseleave="stopDraw()"
+      ontouchstart="touchStart(event)" ontouchmove="touchMove(event)"
+      aria-label="ライフゲームグリッド" role="img"></canvas>
+  </div>
+
+  <div class="flex justify-between text-xs text-gray-500 px-2">
+    <span>クリックまたはドラッグでセル配置</span>
+    <span>世代: <span id="genCount" class="text-lime-400">0</span>　生存: <span id="aliveCount" class="text-lime-400">0</span></span>
+  </div>
+</div>
+
+<script>
+const CELL_SIZE = 10;
+const COLS = 64;
+const ROWS = 48;
+let grid = [], nextGrid = [];
+let playing = false;
+let intervalId = null;
+let fps = 8;
+let generation = 0;
+let drawing = false;
+let drawValue = 1;
+
+const canvas = document.getElementById('lifeCanvas');
+canvas.width = COLS * CELL_SIZE;
+canvas.height = ROWS * CELL_SIZE;
+const ctx = canvas.getContext('2d');
+
+function initGrids() {
+  grid = Array(ROWS).fill(null).map(() => Array(COLS).fill(0));
+  nextGrid = Array(ROWS).fill(null).map(() => Array(COLS).fill(0));
+}
+initGrids();
+
+function getRule() {
+  const B = new Set(document.getElementById('ruleB').value.split('').map(Number));
+  const S = new Set(document.getElementById('ruleS').value.split('').map(Number));
+  return { B, S };
+}
+
+function step() {
+  const { B, S } = getRule();
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      let n = 0;
+      for (let dr = -1; dr <= 1; dr++)
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const nr = (r + dr + ROWS) % ROWS;
+          const nc = (c + dc + COLS) % COLS;
+          n += grid[nr][nc];
+        }
+      if (grid[r][c]) nextGrid[r][c] = S.has(n) ? 1 : 0;
+      else nextGrid[r][c] = B.has(n) ? 1 : 0;
+    }
+  }
+  [grid, nextGrid] = [nextGrid, grid];
+  generation++;
+  draw();
+  updateStats();
+}
+
+function draw() {
+  ctx.fillStyle = '#030712';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#84cc16';
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++)
+      if (grid[r][c])
+        ctx.fillRect(c * CELL_SIZE + 1, r * CELL_SIZE + 1, CELL_SIZE - 1, CELL_SIZE - 1);
+  // Grid lines (faint)
+  ctx.strokeStyle = '#1a2e0a';
+  ctx.lineWidth = 0.5;
+  for (let r = 0; r <= ROWS; r++) {
+    ctx.beginPath(); ctx.moveTo(0, r * CELL_SIZE); ctx.lineTo(canvas.width, r * CELL_SIZE); ctx.stroke();
+  }
+  for (let c = 0; c <= COLS; c++) {
+    ctx.beginPath(); ctx.moveTo(c * CELL_SIZE, 0); ctx.lineTo(c * CELL_SIZE, canvas.height); ctx.stroke();
+  }
+}
+
+function updateStats() {
+  let alive = 0;
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (grid[r][c]) alive++;
+  document.getElementById('genCount').textContent = generation;
+  document.getElementById('aliveCount').textContent = alive;
+}
+
+function togglePlay() {
+  playing = !playing;
+  document.getElementById('playBtn').textContent = playing ? '⏸ 停止' : '▶ 再生';
+  if (playing) {
+    intervalId = setInterval(step, 1000 / fps);
+  } else {
+    clearInterval(intervalId);
+  }
+}
+
+function updateSpeed() {
+  fps = parseInt(document.getElementById('speedSlider').value);
+  document.getElementById('speedVal').textContent = fps + 'fps';
+  if (playing) { clearInterval(intervalId); intervalId = setInterval(step, 1000 / fps); }
+}
+
+function clearGrid() {
+  initGrids();
+  generation = 0;
+  draw();
+  updateStats();
+}
+
+function randomize() {
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++)
+      grid[r][c] = Math.random() < 0.3 ? 1 : 0;
+  generation = 0;
+  draw();
+  updateStats();
+}
+
+function setRule(b, s) {
+  document.getElementById('ruleB').value = b;
+  document.getElementById('ruleS').value = s;
+}
+
+// Presets (relative coords from center)
+const PRESETS = {
+  glider: [[0,1],[1,2],[2,0],[2,1],[2,2]],
+  blinker: [[0,0],[0,1],[0,2]],
+  pulsar: [
+    [-6,-4],[-6,-3],[-6,-2],[-6,2],[-6,3],[-6,4],
+    [-4,-6],[-3,-6],[-2,-6],[-4,6],[-3,6],[-2,6],
+    [-4,-1],[-3,-1],[-2,-1],[-4,1],[-3,1],[-2,1],
+    [-1,-4],[-1,-3],[-1,-2],[-1,2],[-1,3],[-1,4],
+    [1,-4],[1,-3],[1,-2],[1,2],[1,3],[1,4],
+    [2,-6],[3,-6],[4,-6],[2,6],[3,6],[4,6],
+    [2,-1],[3,-1],[4,-1],[2,1],[3,1],[4,1],
+    [6,-4],[6,-3],[6,-2],[6,2],[6,3],[6,4],
+  ],
+  gun: [
+    [0,24],[1,22],[1,24],[2,12],[2,13],[2,20],[2,21],[2,34],[2,35],
+    [3,11],[3,15],[3,20],[3,21],[3,34],[3,35],[4,0],[4,1],[4,10],[4,16],[4,20],[4,21],
+    [5,0],[5,1],[5,10],[5,14],[5,16],[5,17],[5,22],[5,24],[6,10],[6,16],[6,24],
+    [7,11],[7,15],[8,12],[8,13],
+  ],
+  r_pentomino: [[0,1],[0,2],[1,0],[1,1],[2,1]],
+  acorn: [[0,1],[1,3],[2,0],[2,1],[2,4],[2,5],[2,6]],
+};
+
+function loadPreset(name) {
+  clearGrid();
+  const pattern = PRESETS[name];
+  if (!pattern) return;
+  const cr = Math.floor(ROWS / 2), cc = Math.floor(COLS / 2);
+  for (const [dr, dc] of pattern) {
+    const r = cr + dr, c = cc + dc;
+    if (r >= 0 && r < ROWS && c >= 0 && c < COLS) grid[r][c] = 1;
+  }
+  draw();
+  updateStats();
+}
+
+function getCellFromEvent(e) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width, scaleY = canvas.height / rect.height;
+  const x = (e.clientX - rect.left) * scaleX;
+  const y = (e.clientY - rect.top) * scaleY;
+  return { r: Math.floor(y / CELL_SIZE), c: Math.floor(x / CELL_SIZE) };
+}
+
+function startDraw(e) {
+  drawing = true;
+  const { r, c } = getCellFromEvent(e);
+  if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+    drawValue = grid[r][c] ? 0 : 1;
+    grid[r][c] = drawValue;
+    draw(); updateStats();
+  }
+}
+
+function drawDrag(e) {
+  if (!drawing) return;
+  const { r, c } = getCellFromEvent(e);
+  if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+    grid[r][c] = drawValue;
+    draw(); updateStats();
+  }
+}
+
+function stopDraw() { drawing = false; }
+
+function touchStart(e) { e.preventDefault(); startDraw(e.touches[0]); }
+function touchMove(e) { e.preventDefault(); drawDrag(e.touches[0]); }
+
+draw();
+</script>
+</body>
+</html>
